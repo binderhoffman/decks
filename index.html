@@ -34,6 +34,7 @@ code{color:var(--pri)}
 .c{position:relative;border-radius:8px;overflow:hidden;background:var(--bg2);aspect-ratio:63/88;border:1px solid var(--bd)}
 .c img{width:100%;height:100%;display:block;object-fit:cover}
 .c .ph{padding:8px;font-size:.75rem;text-align:center;display:flex;height:100%;align-items:center;justify-content:center;color:var(--mut)}
+.c.ap{outline:2px dashed #f5b942;outline-offset:-2px}
 .q{position:absolute;left:50%;bottom:6px;transform:translateX(-50%);background:linear-gradient(90deg,var(--pri2),var(--pri));color:#04101e;font-weight:800;min-width:30px;text-align:center;padding:3px 8px;border-radius:12px;border:2px solid #fff;box-shadow:0 0 10px #22d3eeaa}
 .two{display:grid;grid-template-columns:2fr 1fr;gap:20px}
 @media(max-width:800px){.two{grid-template-columns:1fr}}
@@ -98,6 +99,7 @@ const LS = { get(k,d){try{return JSON.parse(localStorage.getItem(k))??d}catch(e)
 
 function parse(text){
   const out=[];
+  { const t=document.createElement("textarea"); t.innerHTML=text; text=t.value; }
   for(const raw of text.split(/\r?\n/)){
     const m = raw.trim().match(/^(\d+)\s*x?\s+(.+)$/i);
     if(!m) continue;
@@ -118,7 +120,10 @@ $("txt").addEventListener("input",()=>{
 
 const TCGDEX="https://api.tcgdex.net/v2/en";
 let ptDown=0;
+const ALIAS={ASCES:"ASC"};
 const norm=t=>String(t).normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^a-z0-9]/g,"");
+const nz=n=>n?String(n).replace(/^0+(?=\d)/,""):"";
+const nn=n=>nz(n).replace(/[A-Za-z]+$/,"");
 async function jget(url,ms=9000){
   for(let t=0;t<2;t++){
     const ac=new AbortController(), id=setTimeout(()=>ac.abort(),ms);
@@ -129,39 +134,57 @@ async function jget(url,ms=9000){
   }
   throw new Error("fail");
 }
-async function viaPokemonTCG(c){
-  if(ptDown>=3) return null;
-  const tries=[];
-  if(c.set&&c.num) tries.push(`set.ptcgoCode:${c.set} number:${c.num}`);
-  tries.push(`name:"${c.name.replace(/"/g,"")}"`);
-  for(const q of tries){
-    try{
-      const d=(await jget(`${API}?q=${encodeURIComponent(q)}&pageSize=1&orderBy=-set.releaseDate&select=id,name,supertype,images,number,set`,8000))?.data?.[0];
-      if(d) return {n:d.name,s:d.supertype,img:d.images.small,lg:d.images.large,set:d.set?.ptcgoCode||"",num:d.number};
-    }catch(e){ ptDown++; return null; }
-  }
+const ptInfo=d=>({n:d.name,s:d.supertype,img:d.images.small,lg:d.images.large,set:d.set?.ptcgoCode||"",num:d.number});
+async function ptQuery(q){
+  const d=(await jget(`${API}?q=${encodeURIComponent(q)}&pageSize=1&orderBy=-set.releaseDate&select=id,name,supertype,images,number,set`,8000))?.data?.[0];
+  return d?ptInfo(d):null;
+}
+// busca exata: set + número (pokemontcg.io)
+async function ptExact(c){
+  if(ptDown>=3||!(c.set&&c.num)) return null;
+  const set=ALIAS[c.set]||c.set, nums=[...new Set([nz(c.num),nn(c.num)])];
+  try{ for(const n of nums){ const i=await ptQuery(`set.ptcgoCode:${set} number:${n}`); if(i) return i; } }
+  catch(e){ ptDown++; }
   return null;
 }
+async function tcgdexPool(c){
+  const find=async q=>{ try{ return await jget(`${TCGDEX}/cards?name=${encodeURIComponent(q)}`)||[]; }catch(e){ return null; } };
+  let list=await find(c.name);
+  if(list&&!list.length){ const p=c.name.split(/['’]/)[0]; if(p&&p!==c.name) list=await find(p); }
+  if(!list) return null;
+  const withImg=list.filter(x=>x.image);
+  let pool=withImg.filter(x=>norm(x.name)===norm(c.name));
+  if(!pool.length) pool=withImg.filter(x=>norm(x.name).includes(norm(c.name)));
+  return pool;
+}
+async function setCodes(setId){
+  const k="set:"+setId; let v=LS.get(k,null); if(v) return v;
+  try{ const d=await jget(`${TCGDEX}/sets/${setId}`);
+    v=[d?.tcgOnline,d?.abbreviation?.official,d?.abbreviation?.normal].filter(Boolean).map(x=>String(x).toUpperCase());
+    LS.set(k,v); return v; }catch(e){ return []; }
+}
 async function viaTCGdex(c){
-  try{
-    const list=await jget(`${TCGDEX}/cards?name=${encodeURIComponent(c.name)}`);
-    if(!list||!list.length) return null;
-    const withImg=list.filter(x=>x.image);
-    let pool=withImg.filter(x=>norm(x.name)===norm(c.name));
-    if(!pool.length) pool=withImg.filter(x=>norm(x.name).includes(norm(c.name)));
-    if(!pool.length) return null;
-    const nn=c.num?String(c.num).replace(/^0+/,""):null;
-    const pick=(nn&&pool.find(x=>String(x.localId).replace(/^0+/,"")===nn))||pool[pool.length-1];
-    let cat="",setId="";
-    try{ const d=await jget(`${TCGDEX}/cards/${pick.id}`); cat=d?.category||""; setId=d?.set?.id||""; }catch(e){}
-    const s=/pok/i.test(cat)?"Pokémon":/train/i.test(cat)?"Trainer":/energ/i.test(cat)?"Energy":"";
-    return {n:pick.name,s,img:pick.image+"/low.webp",lg:pick.image+"/high.webp",set:c.set||setId.toUpperCase(),num:pick.localId};
-  }catch(e){ return null; }
+  const pool=await tcgdexPool(c); if(!pool||!pool.length) return null;
+  let pick=null, ap=false;
+  const set=(ALIAS[c.set]||c.set||"").toUpperCase();
+  if(c.num){
+    const n=nn(c.num);
+    const cand=pool.filter(x=>nn(x.localId)===n);
+    for(const x of cand){ const sid=x.id.slice(0,x.id.lastIndexOf("-")); if((await setCodes(sid)).includes(set)){ pick=x; break; } }
+    if(!pick&&cand.length){ pick=cand[cand.length-1]; ap=true; }
+  }
+  if(!pick){ pick=pool[pool.length-1]; ap=!!(c.set||c.num); }
+  let cat="",setId="";
+  try{ const d=await jget(`${TCGDEX}/cards/${pick.id}`); cat=d?.category||""; setId=d?.set?.id||""; }catch(e){}
+  const s=/pok/i.test(cat)?"Pokémon":/train/i.test(cat)?"Trainer":/energ/i.test(cat)?"Energy":"";
+  return {n:pick.name,s,img:pick.image+"/low.webp",lg:pick.image+"/high.webp",set:c.set||setId.toUpperCase(),num:pick.localId,ap};
 }
 async function lookup(c){
-  const key="card2:"+(c.set&&c.num?c.set+"-"+c.num+"-":"")+c.name.toLowerCase();
+  const key="card3:"+(c.set&&c.num?c.set+"-"+c.num+"-":"")+c.name.toLowerCase();
   const cache=LS.get(key,null); if(cache) return cache;
-  const info=(await viaPokemonTCG(c))||(await viaTCGdex(c));
+  let info=await ptExact(c);                       // 1) impressão exata
+  if(!info) info=await viaTCGdex(c);              // 2) TCGdex (sets novos)
+  if(!info&&ptDown<3){ try{ info=await ptQuery(`name:"${c.name.replace(/"/g,"")}"`); if(info&&(c.set||c.num)) info.ap=true; }catch(e){ ptDown++; } }
   if(info) LS.set(key,info);
   return info||null;
 }
@@ -179,7 +202,7 @@ function render(deck,cards){
   $("vs").textContent=(deck.owner?"por "+deck.owner+" · ":"")+total(deck.cards)+" cartas";
   $("grid").innerHTML=""; 
   cards.forEach(c=>{
-    const d=document.createElement("div"); d.className="c";
+    const d=document.createElement("div"); d.className="c"+(c.info?.ap?" ap":""); if(c.info?.ap) d.title="Impressão aproximada: não encontrei exatamente "+(c.set||"")+" "+(c.num||"");
     if(c.info){ const im=new Image(); im.src=c.info.img; im.alt=c.name; im.loading="lazy"; d.appendChild(im); }
     else { d.innerHTML=`<div class="ph">${esc(c.name)}</div>`; }
     d.insertAdjacentHTML("beforeend",`<div class="q">${c.qty}</div>`);
@@ -191,7 +214,7 @@ function render(deck,cards){
   });
   const labels={"Pokémon":"Pokémon","Trainer":"Trainers","Energy":"Energias","Outras":"Não identificadas"};
   $("list").innerHTML=Object.entries(groups).filter(([,a])=>a.length).map(([k,a])=>
-    `<h3>${labels[k]} (${total(a)})</h3><ul>`+a.map(c=>`<li><b>${c.qty}</b><span>${esc(c.info?.n||c.name)} ${c.info?`<span class="hint">${c.info.set} ${c.info.num}</span>`:c.set?`<span class="hint">${c.set} ${c.num}</span>`:""}</span></li>`).join("")+`</ul>`).join("");
+    `<h3>${labels[k]} (${total(a)})</h3><ul>`+a.map(c=>`<li><b>${c.qty}</b><span>${esc(c.info?.n||c.name)} ${c.info?`<span class="hint">${c.set&&c.num?esc(c.set+" "+c.num):esc(c.info.set+" "+c.info.num)}${c.info.ap?" · ≈ imagem aproximada":""}</span>`:c.set?`<span class="hint">${c.set} ${c.num}</span>`:""}</span></li>`).join("")+`</ul>`).join("");
   const miss=cards.filter(c=>!c.info).length;
   if(miss){ $("list").insertAdjacentHTML("afterbegin",`<div class="hint" style="margin-bottom:8px">${miss} carta(s) sem imagem. <button class="sec" id="retry" style="padding:4px 10px">↻ Tentar novamente</button></div>`);
     $("retry").onclick=()=>show(deck); }
