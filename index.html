@@ -89,6 +89,7 @@ code{color:var(--pri)}
     <div class="list" id="list"></div>
   </div>
 </section>
+<p class="hint" style="text-align:center">KingDeck v5</p>
 </main>
 
 <script>
@@ -179,11 +180,29 @@ async function viaTCGdex(c){
   const s=/pok/i.test(cat)?"Pokémon":/train/i.test(cat)?"Trainer":/energ/i.test(cat)?"Energy":"";
   return {n:pick.name,s,img:pick.image+"/low.webp",lg:pick.image+"/high.webp",set:c.set||setId.toUpperCase(),num:pick.localId,ap};
 }
+const SETMAP={MEG:"me01",PFL:"me02",ASC:"me02.5",POR:"me03",MEP:"mep",TEF:"sv05",TWM:"sv06",SFA:"sv06.5",SCR:"sv07",SSP:"sv08",PRE:"sv08.5",JTG:"sv09",DRI:"sv10",RCL:"swsh2",BKT:"xy8"};
+const catOf=cat=>/pok/i.test(cat||"")?"Pokémon":/train/i.test(cat||"")?"Trainer":/energ/i.test(cat||"")?"Energy":"";
+// tenta o id direto no TCGdex (ex.: sv06-017, mep-069) e confere o nome da carta
+async function tcgdexDirect(c){
+  if(!(c.set&&c.num)) return null;
+  const set=ALIAS[c.set]||c.set;
+  const ids=[...new Set([SETMAP[set],set.toLowerCase()].filter(Boolean))];
+  const ns=[...new Set([nn(c.num).padStart(3,"0"),nn(c.num),String(c.num)])];
+  try{
+    for(const sid of ids) for(const n of ns){
+      const d=await jget(`${TCGDEX}/cards/${sid}-${n}`,6000);
+      if(d&&d.image&&norm(d.name)===norm(c.name))
+        return {n:d.name,s:catOf(d.category),img:d.image+"/low.webp",lg:d.image+"/high.webp",set:c.set,num:d.localId};
+    }
+  }catch(e){}
+  return null;
+}
 async function lookup(c){
   const key="card3:"+(c.set&&c.num?c.set+"-"+c.num+"-":"")+c.name.toLowerCase();
   const cache=LS.get(key,null); if(cache) return cache;
   let info=await ptExact(c);                       // 1) impressão exata
-  if(!info) info=await viaTCGdex(c);              // 2) TCGdex (sets novos)
+  if(!info) info=await tcgdexDirect(c);           // 2) id direto no TCGdex (sets novos e promos)
+  if(!info) info=await viaTCGdex(c);              // 3) busca por nome + conferência do set
   if(!info&&ptDown<3){ try{ info=await ptQuery(`name:"${c.name.replace(/"/g,"")}"`); if(info&&(c.set||c.num)) info.ap=true; }catch(e){ ptDown++; } }
   if(info) LS.set(key,info);
   return info||null;
