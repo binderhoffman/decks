@@ -116,24 +116,61 @@ $("txt").addEventListener("input",()=>{
   el.textContent=t+" / 60"; el.className="counter "+(t===60?"ok":"bad");
 });
 
-async function lookup(c){
-  const key="card:"+(c.set&&c.num?c.set+"-"+c.num:c.name.toLowerCase());
-  const cache=LS.get(key,null); if(cache) return cache;
-  const q = c.set&&c.num ? `set.ptcgoCode:${c.set} number:${c.num}` : `name:"${c.name.replace(/"/g,"")}"`;
-  const url=`${API}?q=${encodeURIComponent(q)}&pageSize=1&orderBy=-set.releaseDate&select=id,name,supertype,images,number,set`;
+const TCGDEX="https://api.tcgdex.net/v2/en";
+let ptDown=0;
+const norm=t=>String(t).normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^a-z0-9]/g,"");
+async function jget(url,ms=9000){
+  for(let t=0;t<2;t++){
+    const ac=new AbortController(), id=setTimeout(()=>ac.abort(),ms);
+    try{ const r=await fetch(url,{signal:ac.signal}); clearTimeout(id);
+      if(r.status===404) return null; if(r.ok) return await r.json(); }
+    catch(e){ clearTimeout(id); }
+    await new Promise(r=>setTimeout(r,400));
+  }
+  throw new Error("fail");
+}
+async function viaPokemonTCG(c){
+  if(ptDown>=3) return null;
+  const tries=[];
+  if(c.set&&c.num) tries.push(`set.ptcgoCode:${c.set} number:${c.num}`);
+  tries.push(`name:"${c.name.replace(/"/g,"")}"`);
+  for(const q of tries){
+    try{
+      const d=(await jget(`${API}?q=${encodeURIComponent(q)}&pageSize=1&orderBy=-set.releaseDate&select=id,name,supertype,images,number,set`,8000))?.data?.[0];
+      if(d) return {n:d.name,s:d.supertype,img:d.images.small,lg:d.images.large,set:d.set?.ptcgoCode||"",num:d.number};
+    }catch(e){ ptDown++; return null; }
+  }
+  return null;
+}
+async function viaTCGdex(c){
   try{
-    const r=await fetch(url); if(!r.ok) throw 0;
-    const d=(await r.json()).data?.[0]; if(!d) throw 0;
-    const info={n:d.name,s:d.supertype,img:d.images.small,lg:d.images.large,set:d.set?.ptcgoCode||"",num:d.number};
-    LS.set(key,info); return info;
+    const list=await jget(`${TCGDEX}/cards?name=${encodeURIComponent(c.name)}`);
+    if(!list||!list.length) return null;
+    const withImg=list.filter(x=>x.image);
+    let pool=withImg.filter(x=>norm(x.name)===norm(c.name));
+    if(!pool.length) pool=withImg.filter(x=>norm(x.name).includes(norm(c.name)));
+    if(!pool.length) return null;
+    const nn=c.num?String(c.num).replace(/^0+/,""):null;
+    const pick=(nn&&pool.find(x=>String(x.localId).replace(/^0+/,"")===nn))||pool[pool.length-1];
+    let cat="",setId="";
+    try{ const d=await jget(`${TCGDEX}/cards/${pick.id}`); cat=d?.category||""; setId=d?.set?.id||""; }catch(e){}
+    const s=/pok/i.test(cat)?"Pokémon":/train/i.test(cat)?"Trainer":/energ/i.test(cat)?"Energy":"";
+    return {n:pick.name,s,img:pick.image+"/low.webp",lg:pick.image+"/high.webp",set:c.set||setId.toUpperCase(),num:pick.localId};
   }catch(e){ return null; }
+}
+async function lookup(c){
+  const key="card2:"+(c.set&&c.num?c.set+"-"+c.num+"-":"")+c.name.toLowerCase();
+  const cache=LS.get(key,null); if(cache) return cache;
+  const info=(await viaPokemonTCG(c))||(await viaTCGdex(c));
+  if(info) LS.set(key,info);
+  return info||null;
 }
 
 async function build(deck){
   const res=[]; let i=0;
   async function worker(){ while(i<deck.cards.length){ const k=i++; const c=deck.cards[k];
       const info=await lookup(c); res[k]={...c,info}; } }
-  await Promise.all([worker(),worker(),worker(),worker()]);
+  await Promise.all([worker(),worker(),worker()]);
   return res;
 }
 
@@ -155,6 +192,9 @@ function render(deck,cards){
   const labels={"Pokémon":"Pokémon","Trainer":"Trainers","Energy":"Energias","Outras":"Não identificadas"};
   $("list").innerHTML=Object.entries(groups).filter(([,a])=>a.length).map(([k,a])=>
     `<h3>${labels[k]} (${total(a)})</h3><ul>`+a.map(c=>`<li><b>${c.qty}</b><span>${esc(c.info?.n||c.name)} ${c.info?`<span class="hint">${c.info.set} ${c.info.num}</span>`:c.set?`<span class="hint">${c.set} ${c.num}</span>`:""}</span></li>`).join("")+`</ul>`).join("");
+  const miss=cards.filter(c=>!c.info).length;
+  if(miss){ $("list").insertAdjacentHTML("afterbegin",`<div class="hint" style="margin-bottom:8px">${miss} carta(s) sem imagem. <button class="sec" id="retry" style="padding:4px 10px">↻ Tentar novamente</button></div>`);
+    $("retry").onclick=()=>show(deck); }
   $("form").classList.add("hidden"); $("view").classList.remove("hidden");
   $("view").dataset.deck=JSON.stringify(deck);
   window.scrollTo(0,0);
@@ -162,6 +202,7 @@ function render(deck,cards){
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 
 async function show(deck){
+  ptDown=0;
   $("form").classList.add("hidden"); $("view").classList.remove("hidden");
   $("vt").textContent=deck.name; $("vs").textContent="Carregando imagens…";
   $("grid").innerHTML=""; $("list").innerHTML="";
