@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KingDeck – Cadastre e compartilhe seu deck</title>
+<link rel="icon" type="image/png" href="favicon.png">
+<style>
+:root{--bg:#07101f;--bg2:#0c1a30;--card:#0f2038;--tx:#e8f4ff;--mut:#8fa9c4;--pri:#22d3ee;--pri2:#1e7fd0;--bd:#1c3a5c;--ok:#34e0a1;--bad:#ff6b81;--glow:0 0 18px #22d3ee55}
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:radial-gradient(1200px 600px at 50% -200px,#12335a 0,var(--bg) 70%) fixed;color:var(--tx);min-height:100vh}
+header{background:linear-gradient(90deg,#08162b,#0d2c52);border-bottom:1px solid var(--pri);box-shadow:0 2px 24px #22d3ee33;padding:10px 20px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px}
+.brand{display:flex;align-items:center;gap:12px}
+.brand img{height:56px;width:auto;filter:drop-shadow(0 0 8px #22d3ee88)}
+header h1{margin:0;font-size:1.7rem;letter-spacing:1px;background:linear-gradient(90deg,#9cf3ff,#22d3ee 50%,#3b9bff);-webkit-background-clip:text;background-clip:text;color:transparent}
+header .tag{color:var(--mut)}
+main{max-width:1100px;margin:0 auto;padding:20px}
+.box{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:16px;margin-bottom:20px;box-shadow:0 0 0 1px #0004,0 8px 30px #0005}
+input,textarea{width:100%;padding:10px;border:1px solid var(--bd);border-radius:8px;background:var(--bg2);color:var(--tx);font:inherit}
+input:focus,textarea:focus{outline:none;border-color:var(--pri);box-shadow:var(--glow)}
+textarea{min-height:260px;font-family:ui-monospace,Menlo,monospace;font-size:.9rem}
+label{display:block;font-weight:600;margin:10px 0 4px}
+button{background:linear-gradient(90deg,var(--pri2),var(--pri));color:#04101e;border:0;border-radius:8px;padding:10px 16px;font:inherit;font-weight:700;cursor:pointer}
+button:hover{box-shadow:var(--glow)}
+button.sec{background:transparent;color:var(--tx);border:1px solid var(--bd)}
+button.sec:hover{border-color:var(--pri)}
+button:disabled{opacity:.5;cursor:wait}
+code{color:var(--pri)}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:12px}
+.counter{font-weight:700}.counter.ok{color:var(--ok)}.counter.bad{color:var(--bad)}
+.hint{color:var(--mut);font-size:.85rem}
+.err{color:var(--bad);font-weight:600;margin-top:8px;white-space:pre-line}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:10px}
+.c{position:relative;border-radius:8px;overflow:hidden;background:var(--bg2);aspect-ratio:63/88;border:1px solid var(--bd)}
+.c img{width:100%;height:100%;display:block;object-fit:cover}
+.c .ph{padding:8px;font-size:.75rem;text-align:center;display:flex;height:100%;align-items:center;justify-content:center;color:var(--mut)}
+.q{position:absolute;left:50%;bottom:6px;transform:translateX(-50%);background:linear-gradient(90deg,var(--pri2),var(--pri));color:#04101e;font-weight:800;min-width:30px;text-align:center;padding:3px 8px;border-radius:12px;border:2px solid #fff;box-shadow:0 0 10px #22d3eeaa}
+.two{display:grid;grid-template-columns:2fr 1fr;gap:20px}
+@media(max-width:800px){.two{grid-template-columns:1fr}}
+.list h3{margin:12px 0 6px;font-size:1rem;color:var(--pri);border-bottom:1px solid var(--bd);padding-bottom:4px}
+.list li{display:flex;gap:8px;padding:2px 0;list-style:none}
+.list ul{margin:0;padding:0}.list b{min-width:24px;color:var(--pri)}
+.saved{display:flex;gap:8px;flex-wrap:wrap}
+.saved span{display:inline-flex;gap:6px;align-items:center;border:1px solid var(--bd);border-radius:20px;padding:4px 6px 4px 12px;cursor:pointer;background:var(--bg2)}
+.saved span:hover{border-color:var(--pri)}
+.saved i{font-style:normal;color:var(--mut);padding:0 6px}
+.hidden{display:none}
+</style>
+</head>
+<body>
+<header><div class="brand"><img src="logo.png" alt="Logo KingDeck"><h1>KingDeck</h1></div><span class="tag">Cadastre seu deck de 60 cartas</span></header>
+<main>
+
+<section class="box" id="form">
+  <label for="name">Nome do deck</label>
+  <input id="name" placeholder="Ex.: Meganium ex Grama">
+  <label for="owner">Seu nome (opcional)</label>
+  <input id="owner" placeholder="Ex.: Hoffman">
+  <label for="txt">Lista do deck</label>
+  <textarea id="txt" placeholder="4 Applin TWM 17
+3 Teal Mask Ogerpon ex TWM 25
+13 Basic Grass Energy SVE 1
+..."></textarea>
+  <p class="hint">Uma carta por linha: <code>quantidade nome [SIGLA-DO-SET número]</code> (formato de exportação do Pokémon TCG Live). Com sigla e número a imagem é exata; só com o nome, usa-se a impressão mais recente. O nome em inglês funciona melhor para buscar imagens.</p>
+  <div class="row">
+    <span class="counter" id="cnt">0 / 60</span>
+    <button id="go">Cadastrar deck</button>
+    <button class="sec" id="clr" type="button">Limpar</button>
+  </div>
+  <div class="err" id="err"></div>
+</section>
+
+<section class="box" id="savedBox">
+  <b>Decks salvos neste navegador</b>
+  <div class="saved" id="saved" style="margin-top:8px"></div>
+</section>
+
+<section class="box hidden" id="view">
+  <div class="row" style="margin-top:0;justify-content:space-between">
+    <div><h2 id="vt" style="margin:0"></h2><div class="hint" id="vs"></div></div>
+    <div class="row" style="margin:0">
+      <button class="sec" id="share">🔗 Compartilhar deck</button>
+      <button class="sec" id="newb">+ Novo deck</button>
+    </div>
+  </div>
+  <div class="two" style="margin-top:16px">
+    <div class="grid" id="grid"></div>
+    <div class="list" id="list"></div>
+  </div>
+</section>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const API = "https://api.pokemontcg.io/v2/cards";
+const LS = { get(k,d){try{return JSON.parse(localStorage.getItem(k))??d}catch(e){return d}},
+             set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}} };
+
+function parse(text){
+  const out=[];
+  for(const raw of text.split(/\r?\n/)){
+    const m = raw.trim().match(/^(\d+)\s*x?\s+(.+)$/i);
+    if(!m) continue;
+    let qty=+m[1], rest=m[2].trim(), set=null, num=null;
+    const sn = rest.match(/^(.+?)\s+([A-Za-z0-9-]{2,6})\s+(\d+[A-Za-z]*)$/);
+    if(sn){ rest=sn[1]; set=sn[2].toUpperCase(); num=sn[3]; }
+    else { const p = rest.match(/^(.+?)\s*\((\d+)\)\s*$/); if(p){ rest=p[1]; } }
+    out.push({qty,name:rest.trim(),set,num});
+  }
+  return out;
+}
+const total = a => a.reduce((s,c)=>s+c.qty,0);
+
+$("txt").addEventListener("input",()=>{
+  const t=total(parse($("txt").value)), el=$("cnt");
+  el.textContent=t+" / 60"; el.className="counter "+(t===60?"ok":"bad");
+});
+
+async function lookup(c){
+  const key="card:"+(c.set&&c.num?c.set+"-"+c.num:c.name.toLowerCase());
+  const cache=LS.get(key,null); if(cache) return cache;
+  const q = c.set&&c.num ? `set.ptcgoCode:${c.set} number:${c.num}` : `name:"${c.name.replace(/"/g,"")}"`;
+  const url=`${API}?q=${encodeURIComponent(q)}&pageSize=1&orderBy=-set.releaseDate&select=id,name,supertype,images,number,set`;
+  try{
+    const r=await fetch(url); if(!r.ok) throw 0;
+    const d=(await r.json()).data?.[0]; if(!d) throw 0;
+    const info={n:d.name,s:d.supertype,img:d.images.small,lg:d.images.large,set:d.set?.ptcgoCode||"",num:d.number};
+    LS.set(key,info); return info;
+  }catch(e){ return null; }
+}
+
+async function build(deck){
+  const res=[]; let i=0;
+  async function worker(){ while(i<deck.cards.length){ const k=i++; const c=deck.cards[k];
+      const info=await lookup(c); res[k]={...c,info}; } }
+  await Promise.all([worker(),worker(),worker(),worker()]);
+  return res;
+}
+
+function render(deck,cards){
+  $("vt").textContent=deck.name;
+  $("vs").textContent=(deck.owner?"por "+deck.owner+" · ":"")+total(deck.cards)+" cartas";
+  $("grid").innerHTML=""; 
+  cards.forEach(c=>{
+    const d=document.createElement("div"); d.className="c";
+    if(c.info){ const im=new Image(); im.src=c.info.img; im.alt=c.name; im.loading="lazy"; d.appendChild(im); }
+    else { d.innerHTML=`<div class="ph">${esc(c.name)}</div>`; }
+    d.insertAdjacentHTML("beforeend",`<div class="q">${c.qty}</div>`);
+    $("grid").appendChild(d);
+  });
+  const groups={"Pokémon":[],"Trainer":[],"Energy":[],"Outras":[]};
+  cards.forEach(c=>{
+    const s=c.info?.s; (groups[s==="Pokémon"?"Pokémon":s==="Trainer"?"Trainer":s==="Energy"?"Energy":"Outras"]).push(c);
+  });
+  const labels={"Pokémon":"Pokémon","Trainer":"Trainers","Energy":"Energias","Outras":"Não identificadas"};
+  $("list").innerHTML=Object.entries(groups).filter(([,a])=>a.length).map(([k,a])=>
+    `<h3>${labels[k]} (${total(a)})</h3><ul>`+a.map(c=>`<li><b>${c.qty}</b><span>${esc(c.info?.n||c.name)} ${c.info?`<span class="hint">${c.info.set} ${c.info.num}</span>`:c.set?`<span class="hint">${c.set} ${c.num}</span>`:""}</span></li>`).join("")+`</ul>`).join("");
+  $("form").classList.add("hidden"); $("view").classList.remove("hidden");
+  $("view").dataset.deck=JSON.stringify(deck);
+  window.scrollTo(0,0);
+}
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+
+async function show(deck){
+  $("form").classList.add("hidden"); $("view").classList.remove("hidden");
+  $("vt").textContent=deck.name; $("vs").textContent="Carregando imagens…";
+  $("grid").innerHTML=""; $("list").innerHTML="";
+  render(deck, await build(deck));
+}
+
+function savedList(){
+  const ds=LS.get("decks",[]);
+  $("savedBox").classList.toggle("hidden",!ds.length);
+  $("saved").innerHTML="";
+  ds.forEach((d,i)=>{
+    const s=document.createElement("span"); s.innerHTML=`${esc(d.name)} <i title="Excluir">✕</i>`;
+    s.onclick=e=>{ if(e.target.tagName==="I"){ if(confirm("Excluir este deck?")){ ds.splice(i,1); LS.set("decks",ds); savedList(); } } else show(d); };
+    $("saved").appendChild(s);
+  });
+}
+
+$("go").onclick=async()=>{
+  $("err").textContent="";
+  const cards=parse($("txt").value), t=total(cards), name=$("name").value.trim();
+  const errs=[];
+  if(!name) errs.push("Informe o nome do deck.");
+  if(t!==60) errs.push(`O deck precisa ter exatamente 60 cartas (atualmente: ${t}).`);
+  if(errs.length){ $("err").textContent=errs.join("\n"); return; }
+  const deck={name,owner:$("owner").value.trim(),cards};
+  const ds=LS.get("decks",[]); ds.unshift(deck); LS.set("decks",ds.slice(0,30)); savedList();
+  $("go").disabled=true; await show(deck); $("go").disabled=false;
+};
+$("clr").onclick=()=>{ $("txt").value=""; $("txt").dispatchEvent(new Event("input")); };
+$("newb").onclick=()=>{ $("view").classList.add("hidden"); $("form").classList.remove("hidden"); history.replaceState(null,"",location.pathname); };
+
+$("share").onclick=async()=>{
+  const d=JSON.parse($("view").dataset.deck);
+  const b64=btoa(unescape(encodeURIComponent(JSON.stringify(d))));
+  const url=location.origin+location.pathname+"#d="+b64;
+  try{ await navigator.clipboard.writeText(url); $("share").textContent="✅ Link copiado!"; }
+  catch(e){ prompt("Copie o link:",url); }
+  setTimeout(()=>$("share").textContent="🔗 Compartilhar deck",2000);
+};
+
+(function init(){
+  savedList();
+  const m=location.hash.match(/^#d=(.+)$/);
+  if(m){ try{ show(JSON.parse(decodeURIComponent(escape(atob(m[1]))))); }catch(e){} }
+})();
+</script>
+</body>
+</html>
