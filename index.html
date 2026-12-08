@@ -123,7 +123,7 @@ code{color:var(--pri)}
     <div id="mprev" class="center hint">Gerando imagem…</div>
   </div>
 </div>
-<p class="hint" style="text-align:center">KingDeck v6</p>
+<p class="hint" style="text-align:center">KingDeck v7</p>
 
 <script type="module">
 const API = "https://api.pokemontcg.io/v2/cards";
@@ -417,6 +417,14 @@ function shareLink(d){
   return location.origin+location.pathname+"#d="+b64;
 }
 const loadImg=src=>new Promise(res=>{ if(!src) return res(null); const i=new Image(); i.crossOrigin="anonymous"; i.onload=()=>res(i); i.onerror=()=>res(null); i.src=src; });
+// tenta a imagem direta; se o servidor bloquear o uso na figura, tenta um espelho com CORS e, por fim, o TCGdex
+async function loadCardImg(c){
+  const src=c.info?.img; if(!src) return null;
+  let i=await loadImg(src); if(i) return i;
+  i=await loadImg("https://images.weserv.nl/?w=320&url="+encodeURIComponent(src.replace(/^https?:\/\//,""))); if(i) return i;
+  try{ const alt=(await tcgdexDirect(c))||(await viaTCGdex(c)); if(alt) return await loadImg(alt.img); }catch(e){}
+  return null;
+}
 function rr(x,px,py,w,h,r){ x.beginPath(); x.moveTo(px+r,py); x.arcTo(px+w,py,px+w,py+h,r); x.arcTo(px+w,py+h,px,py+h,r); x.arcTo(px,py+h,px,py,r); x.arcTo(px,py,px+w,py,r); x.closePath(); }
 async function makeImage(deck,cards){
   const n=cards.length, cols=n<=15?5:n<=24?8:10, rows=Math.ceil(n/cols);
@@ -424,7 +432,7 @@ async function makeImage(deck,cards){
   const W=pad*2+cols*cw+(cols-1)*gap, H=hh+rows*ch+(rows-1)*gap+pad+ft;
   const cv=document.createElement("canvas"); cv.width=W; cv.height=H; const x=cv.getContext("2d");
   const g=x.createLinearGradient(0,0,W,H); g.addColorStop(0,"#07101f"); g.addColorStop(1,"#0d2c52"); x.fillStyle=g; x.fillRect(0,0,W,H);
-  const [logo,...imgs]=await Promise.all([loadImg("logo.png"),...cards.map(c=>loadImg(c.info?.img))]);
+  const [logo,...imgs]=await Promise.all([loadImg("logo.png"),...cards.map(c=>loadCardImg(c))]);
   let tx=pad;
   if(logo){ const lw=logo.width*100/logo.height; x.drawImage(logo,pad,20,lw,100); tx=pad+lw+20; }
   x.textBaseline="alphabetic";
