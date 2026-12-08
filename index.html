@@ -45,34 +45,52 @@ code{color:var(--pri)}
 .saved span{display:inline-flex;gap:6px;align-items:center;border:1px solid var(--bd);border-radius:20px;padding:4px 6px 4px 12px;cursor:pointer;background:var(--bg2)}
 .saved span:hover{border-color:var(--pri)}
 .saved i{font-style:normal;color:var(--mut);padding:0 6px}
-.hidden{display:none}
+.hidden{display:none!important}
+
+.auth{display:flex;gap:10px;align-items:center}
+.av{width:32px;height:32px;border-radius:50%;border:1px solid var(--pri)}
+.modal{position:fixed;inset:0;background:#000b;display:flex;align-items:center;justify-content:center;padding:14px;z-index:10}
+.modal .box{max-width:900px;max-height:94vh;overflow:auto;width:100%;margin:0}
+.modal img{max-width:100%;border-radius:8px;border:1px solid var(--bd)}
+.center{text-align:center;padding:30px 16px}
+.center h2{margin-top:0}
+.note{background:var(--bg2);border:1px dashed var(--bd);border-radius:8px;padding:8px 12px;color:var(--mut);font-size:.85rem;margin-bottom:16px}
 </style>
 </head>
 <body>
-<header><div class="brand"><img src="logo.png" alt="Logo KingDeck"><h1>KingDeck</h1></div><span class="tag">Cadastre seu deck de 60 cartas</span></header>
+<header>
+  <div class="brand"><img src="logo.png" alt="Logo KingDeck"><h1>KingDeck</h1></div>
+  <div class="auth" id="auth"></div>
+</header>
 <main>
+<div class="note hidden" id="localNote">Modo local: os decks ficam só neste navegador. Para ativar login com Google e decks na nuvem, preencha o arquivo <code>firebase-config.js</code> (veja o LEIA-ME.md).</div>
 
-<section class="box" id="form">
+<section class="box center hidden" id="loginBox">
+  <h2>Entre para cadastrar seus decks</h2>
+  <p class="hint">Com o login do Google você cadastra, edita e compartilha seus decks de qualquer dispositivo.</p>
+  <button id="loginBtn">Entrar com Google</button>
+</section>
+
+<section class="box hidden" id="form">
+  <h2 id="formTitle" style="margin-top:0">Novo deck</h2>
   <label for="name">Nome do deck</label>
-  <input id="name" placeholder="Ex.: Meganium ex Grama">
+  <input id="name" maxlength="80" placeholder="Ex.: Meganium ex Grama">
   <label for="owner">Seu nome (opcional)</label>
-  <input id="owner" placeholder="Ex.: Hoffman">
+  <input id="owner" maxlength="60" placeholder="Ex.: Hoffman">
   <label for="txt">Lista do deck</label>
-  <textarea id="txt" placeholder="4 Applin TWM 17
-3 Teal Mask Ogerpon ex TWM 25
-13 Basic Grass Energy SVE 1
-..."></textarea>
-  <p class="hint">Uma carta por linha: <code>quantidade nome [SIGLA-DO-SET número]</code> (formato de exportação do Pokémon TCG Live). Com sigla e número a imagem é exata; só com o nome, usa-se a impressão mais recente. O nome em inglês funciona melhor para buscar imagens.</p>
+  <textarea id="txt" placeholder="Cole aqui a lista exportada da Liga Pokémon ou do Pokémon TCG Live"></textarea>
+  <p class="hint">Pode colar direto da Liga Pokémon (com cabeçalhos): só as linhas que começam com a quantidade são lidas. Formato: <code>quantidade nome [SIGLA número]</code>. Nomes em inglês.</p>
   <div class="row">
     <span class="counter" id="cnt">0 / 60</span>
     <button id="go">Cadastrar deck</button>
+    <button class="sec" id="cancel" type="button">Cancelar</button>
     <button class="sec" id="clr" type="button">Limpar</button>
   </div>
   <div class="err" id="err"></div>
 </section>
 
 <section class="box" id="savedBox">
-  <b>Decks salvos neste navegador</b>
+  <b id="savedTitle">Meus decks</b>
   <div class="saved" id="saved" style="margin-top:8px"></div>
 </section>
 
@@ -80,7 +98,9 @@ code{color:var(--pri)}
   <div class="row" style="margin-top:0;justify-content:space-between">
     <div><h2 id="vt" style="margin:0"></h2><div class="hint" id="vs"></div></div>
     <div class="row" style="margin:0">
-      <button class="sec" id="share">🔗 Compartilhar deck</button>
+      <button id="share">🔗 Compartilhar</button>
+      <button class="sec hidden" id="edit">✏️ Editar</button>
+      <button class="sec hidden" id="del">🗑 Excluir</button>
       <button class="sec" id="newb">+ Novo deck</button>
     </div>
   </div>
@@ -89,11 +109,23 @@ code{color:var(--pri)}
     <div class="list" id="list"></div>
   </div>
 </section>
-<p class="hint" style="text-align:center">KingDeck v5</p>
 </main>
 
-<script>
-const $ = id => document.getElementById(id);
+<div class="modal hidden" id="modal">
+  <div class="box">
+    <div class="row" style="margin-top:0;justify-content:space-between"><h2 style="margin:0">Compartilhar deck</h2><button class="sec" id="mclose">Fechar</button></div>
+    <div class="row">
+      <button id="copyLink">🔗 Copiar link</button>
+      <button id="dlImg">⬇️ Baixar imagem</button>
+      <button id="nativeShare" class="hidden">📤 Compartilhar…</button>
+    </div>
+    <div class="hint" id="mmsg" style="margin:8px 0"></div>
+    <div id="mprev" class="center hint">Gerando imagem…</div>
+  </div>
+</div>
+<p class="hint" style="text-align:center">KingDeck v6</p>
+
+<script type="module">
 const API = "https://api.pokemontcg.io/v2/cards";
 const LS = { get(k,d){try{return JSON.parse(localStorage.getItem(k))??d}catch(e){return d}},
              set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}} };
@@ -113,11 +145,6 @@ function parse(text){
   return out;
 }
 const total = a => a.reduce((s,c)=>s+c.qty,0);
-
-$("txt").addEventListener("input",()=>{
-  const t=total(parse($("txt").value)), el=$("cnt");
-  el.textContent=t+" / 60"; el.className="counter "+(t===60?"ok":"bad");
-});
 
 const TCGDEX="https://api.tcgdex.net/v2/en";
 let ptDown=0;
@@ -216,80 +243,264 @@ async function build(deck){
   return res;
 }
 
+
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const uid=()=>Math.random().toString(36).slice(2)+Date.now().toString(36);
+
+/* ---------- Firebase (opcional) ---------- */
+let cloud=null, user=null;
+try{
+  const {firebaseConfig}=await import("./firebase-config.js");
+  if(firebaseConfig&&firebaseConfig.apiKey&&!/COLE/i.test(firebaseConfig.apiKey)){
+    const B="https://www.gstatic.com/firebasejs/10.12.2/";
+    const [App,Au,F]=await Promise.all([import(B+"firebase-app.js"),import(B+"firebase-auth.js"),import(B+"firebase-firestore.js")]);
+    const app=App.initializeApp(firebaseConfig);
+    cloud={auth:Au.getAuth(app),db:F.getFirestore(app),Au,F};
+  }
+}catch(e){ console.warn("Firebase indisponível, usando modo local",e); }
+$("localNote").classList.toggle("hidden",!!cloud);
+
+/* ---------- armazenamento ---------- */
+const textOf=cards=>cards.map(c=>`${c.qty} ${c.name}${c.set?" "+c.set+" "+(c.num||""):""}`).join("\n");
+function localDecks(){
+  const ds=LS.get("decks",[]); let ch=false;
+  ds.forEach(d=>{ if(!d.id){d.id=uid();ch=true;} if(!d.text){d.text=textOf(d.cards);ch=true;} if(!d.updated){d.updated=0;} });
+  if(ch) LS.set("decks",ds); return ds;
+}
+const store={
+  async list(){
+    if(cloud){ if(!user) return [];
+      const {F,db}=cloud; const snap=await F.getDocs(F.query(F.collection(db,"decks"),F.where("uid","==",user.uid)));
+      return snap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(b.updated||0)-(a.updated||0)); }
+    return localDecks().sort((a,b)=>(b.updated||0)-(a.updated||0));
+  },
+  async get(id){
+    if(cloud){ const s=await cloud.F.getDoc(cloud.F.doc(cloud.db,"decks",id)); return s.exists()?{id:s.id,...s.data()}:null; }
+    return localDecks().find(d=>d.id===id)||null;
+  },
+  async save(d){
+    const now=Date.now(), data={name:d.name,owner:d.owner||"",text:d.text,cards:d.cards,updated:now};
+    if(cloud){ const {F,db}=cloud; data.uid=user.uid;
+      if(d.id){ await F.setDoc(F.doc(db,"decks",d.id),{...data,created:d.created||now}); return d.id; }
+      return (await F.addDoc(F.collection(db,"decks"),{...data,created:now})).id; }
+    const all=localDecks(), id=d.id||uid(), i=all.findIndex(x=>x.id===id);
+    const row={...data,id,created:d.created||now}; if(i>=0) all[i]=row; else all.unshift(row);
+    LS.set("decks",all.slice(0,50)); return id;
+  },
+  async del(id){
+    if(cloud) await cloud.F.deleteDoc(cloud.F.doc(cloud.db,"decks",id));
+    else LS.set("decks",localDecks().filter(d=>d.id!==id));
+  }
+};
+const canEdit=d=>!!d&&!!d.id&&(cloud?(!!user&&d.uid===user.uid):localDecks().some(x=>x.id===d.id));
+
+/* ---------- login ---------- */
+async function login(){
+  try{ await cloud.Au.signInWithPopup(cloud.auth,new cloud.Au.GoogleAuthProvider()); }
+  catch(e){ if(e.code!=="auth/popup-closed-by-user"&&e.code!=="auth/cancelled-popup-request") alert("Não foi possível entrar: "+(e.code||e.message)); }
+}
+function authUI(){
+  const box=$("auth");
+  if(!cloud){ box.innerHTML=""; return; }
+  if(user){
+    box.innerHTML=`${user.photoURL?`<img class="av" src="${esc(user.photoURL)}" referrerpolicy="no-referrer" alt="">`:""}<span>${esc(user.displayName||user.email||"")}</span><button class="sec" id="lo">Sair</button>`;
+    $("lo").onclick=()=>cloud.Au.signOut(cloud.auth);
+  }else{ box.innerHTML=`<button id="li">Entrar com Google</button>`; $("li").onclick=login; }
+}
+$("loginBtn").onclick=()=>login();
+
+/* ---------- formulário ---------- */
+let editing=null, mode="home", lastDeck=null, lastCards=[];
+$("txt").addEventListener("input",()=>{
+  const t=total(parse($("txt").value)), el=$("cnt");
+  el.textContent=t+" / 60"; el.className="counter "+(t===60?"ok":"bad");
+});
+function resetForm(){
+  editing=null; $("name").value=""; $("owner").value=user?.displayName||""; $("txt").value="";
+  $("formTitle").textContent="Novo deck"; $("go").textContent="Cadastrar deck"; $("cancel").classList.add("hidden");
+  $("err").textContent=""; $("txt").dispatchEvent(new Event("input"));
+}
+function startEdit(d){
+  editing=d; mode="home";
+  $("view").classList.add("hidden"); $("loginBox").classList.add("hidden"); $("form").classList.remove("hidden");
+  $("name").value=d.name; $("owner").value=d.owner||""; $("txt").value=d.text||textOf(d.cards);
+  $("formTitle").textContent="Editar deck"; $("go").textContent="Salvar alterações"; $("cancel").classList.remove("hidden");
+  $("err").textContent=""; $("txt").dispatchEvent(new Event("input")); window.scrollTo(0,0);
+}
+$("cancel").onclick=()=>{ const d=editing; resetForm(); d?show(d):home(); };
+$("clr").onclick=()=>{ $("txt").value=""; $("txt").dispatchEvent(new Event("input")); };
+
+$("go").onclick=async()=>{
+  $("err").textContent="";
+  if(cloud&&!user){ await login(); if(!user) return; }
+  const cards=parse($("txt").value), t=total(cards), name=$("name").value.trim(), errs=[];
+  if(!name) errs.push("Informe o nome do deck.");
+  if(t!==60) errs.push(`O deck precisa ter exatamente 60 cartas (atualmente: ${t}).`);
+  if(errs.length){ $("err").textContent=errs.join("\n"); return; }
+  $("go").disabled=true;
+  try{
+    const deck={id:editing?.id,created:editing?.created,name,owner:$("owner").value.trim()||user?.displayName||"",text:$("txt").value,cards};
+    const id=await store.save(deck);
+    const saved={...deck,id,uid:user?.uid};
+    resetForm(); await show(saved);
+  }catch(e){ console.error(e); $("err").textContent="Não foi possível salvar: "+(e.code||e.message); }
+  $("go").disabled=false;
+};
+
+/* ---------- telas ---------- */
+async function savedList(){
+  const ds=await store.list();
+  const need=!cloud||user;
+  $("savedBox").classList.toggle("hidden",!need||!ds.length);
+  $("saved").innerHTML="";
+  ds.forEach(d=>{
+    const s=document.createElement("span"); s.innerHTML=`${esc(d.name)} <i title="Excluir">✕</i>`;
+    s.onclick=async e=>{
+      if(e.target.tagName==="I"){ if(confirm("Excluir este deck?")){ await store.del(d.id); savedList(); } }
+      else show(d);
+    };
+    $("saved").appendChild(s);
+  });
+}
+function home(){
+  mode="home"; lastDeck=null; $("view").classList.add("hidden");
+  history.replaceState(null,"",location.pathname);
+  const needLogin=cloud&&!user;
+  $("loginBox").classList.toggle("hidden",!needLogin);
+  $("form").classList.toggle("hidden",needLogin);
+  if(!needLogin&&!editing) resetForm();
+  savedList();
+}
+$("newb").onclick=()=>{ editing=null; home(); };
+
 function render(deck,cards){
+  lastDeck=deck; lastCards=cards;
   $("vt").textContent=deck.name;
   $("vs").textContent=(deck.owner?"por "+deck.owner+" · ":"")+total(deck.cards)+" cartas";
-  $("grid").innerHTML=""; 
+  $("edit").classList.toggle("hidden",!canEdit(deck)); $("del").classList.toggle("hidden",!canEdit(deck));
+  $("grid").innerHTML="";
   cards.forEach(c=>{
-    const d=document.createElement("div"); d.className="c"+(c.info?.ap?" ap":""); if(c.info?.ap) d.title="Impressão aproximada: não encontrei exatamente "+(c.set||"")+" "+(c.num||"");
+    const d=document.createElement("div"); d.className="c"+(c.info?.ap?" ap":"");
+    if(c.info?.ap) d.title="Impressão aproximada: não encontrei exatamente "+(c.set||"")+" "+(c.num||"");
     if(c.info){ const im=new Image(); im.src=c.info.img; im.alt=c.name; im.loading="lazy"; d.appendChild(im); }
-    else { d.innerHTML=`<div class="ph">${esc(c.name)}</div>`; }
+    else d.innerHTML=`<div class="ph">${esc(c.name)}</div>`;
     d.insertAdjacentHTML("beforeend",`<div class="q">${c.qty}</div>`);
     $("grid").appendChild(d);
   });
   const groups={"Pokémon":[],"Trainer":[],"Energy":[],"Outras":[]};
-  cards.forEach(c=>{
-    const s=c.info?.s; (groups[s==="Pokémon"?"Pokémon":s==="Trainer"?"Trainer":s==="Energy"?"Energy":"Outras"]).push(c);
-  });
+  cards.forEach(c=>{ const s=c.info?.s; groups[s==="Pokémon"?"Pokémon":s==="Trainer"?"Trainer":s==="Energy"?"Energy":"Outras"].push(c); });
   const labels={"Pokémon":"Pokémon","Trainer":"Trainers","Energy":"Energias","Outras":"Não identificadas"};
   $("list").innerHTML=Object.entries(groups).filter(([,a])=>a.length).map(([k,a])=>
-    `<h3>${labels[k]} (${total(a)})</h3><ul>`+a.map(c=>`<li><b>${c.qty}</b><span>${esc(c.info?.n||c.name)} ${c.info?`<span class="hint">${c.set&&c.num?esc(c.set+" "+c.num):esc(c.info.set+" "+c.info.num)}${c.info.ap?" · ≈ imagem aproximada":""}</span>`:c.set?`<span class="hint">${c.set} ${c.num}</span>`:""}</span></li>`).join("")+`</ul>`).join("");
+    `<h3>${labels[k]} (${total(a)})</h3><ul>`+a.map(c=>`<li><b>${c.qty}</b><span>${esc(c.info?.n||c.name)} ${c.set?`<span class="hint">${esc(c.set+" "+(c.num||""))}${c.info?.ap?" · ≈ imagem aproximada":""}</span>`:""}</span></li>`).join("")+`</ul>`).join("");
   const miss=cards.filter(c=>!c.info).length;
   if(miss){ $("list").insertAdjacentHTML("afterbegin",`<div class="hint" style="margin-bottom:8px">${miss} carta(s) sem imagem. <button class="sec" id="retry" style="padding:4px 10px">↻ Tentar novamente</button></div>`);
     $("retry").onclick=()=>show(deck); }
-  $("form").classList.add("hidden"); $("view").classList.remove("hidden");
-  $("view").dataset.deck=JSON.stringify(deck);
-  window.scrollTo(0,0);
 }
-const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
-
 async function show(deck){
-  ptDown=0;
-  $("form").classList.add("hidden"); $("view").classList.remove("hidden");
-  $("vt").textContent=deck.name; $("vs").textContent="Carregando imagens…";
+  ptDown=0; mode="view";
+  $("form").classList.add("hidden"); $("loginBox").classList.add("hidden"); $("view").classList.remove("hidden");
+  lastDeck=deck; $("vt").textContent=deck.name; $("vs").textContent="Carregando imagens…";
+  $("edit").classList.add("hidden"); $("del").classList.add("hidden");
   $("grid").innerHTML=""; $("list").innerHTML="";
-  render(deck, await build(deck));
+  if(cloud&&deck.id) history.replaceState(null,"","?d="+deck.id);
+  window.scrollTo(0,0);
+  render(deck,await build(deck));
 }
+$("edit").onclick=()=>startEdit(lastDeck);
+$("del").onclick=async()=>{ if(confirm("Excluir este deck?")){ await store.del(lastDeck.id); home(); } };
 
-function savedList(){
-  const ds=LS.get("decks",[]);
-  $("savedBox").classList.toggle("hidden",!ds.length);
-  $("saved").innerHTML="";
-  ds.forEach((d,i)=>{
-    const s=document.createElement("span"); s.innerHTML=`${esc(d.name)} <i title="Excluir">✕</i>`;
-    s.onclick=e=>{ if(e.target.tagName==="I"){ if(confirm("Excluir este deck?")){ ds.splice(i,1); LS.set("decks",ds); savedList(); } } else show(d); };
-    $("saved").appendChild(s);
+/* ---------- compartilhar ---------- */
+function shareLink(d){
+  if(cloud&&d.id) return location.origin+location.pathname+"?d="+d.id;
+  const b64=btoa(unescape(encodeURIComponent(JSON.stringify({name:d.name,owner:d.owner,cards:d.cards}))));
+  return location.origin+location.pathname+"#d="+b64;
+}
+const loadImg=src=>new Promise(res=>{ if(!src) return res(null); const i=new Image(); i.crossOrigin="anonymous"; i.onload=()=>res(i); i.onerror=()=>res(null); i.src=src; });
+function rr(x,px,py,w,h,r){ x.beginPath(); x.moveTo(px+r,py); x.arcTo(px+w,py,px+w,py+h,r); x.arcTo(px+w,py+h,px,py+h,r); x.arcTo(px,py+h,px,py,r); x.arcTo(px,py,px+w,py,r); x.closePath(); }
+async function makeImage(deck,cards){
+  const n=cards.length, cols=n<=15?5:n<=24?8:10, rows=Math.ceil(n/cols);
+  const cw=220,ch=307,gap=14,pad=32,hh=140,ft=56;
+  const W=pad*2+cols*cw+(cols-1)*gap, H=hh+rows*ch+(rows-1)*gap+pad+ft;
+  const cv=document.createElement("canvas"); cv.width=W; cv.height=H; const x=cv.getContext("2d");
+  const g=x.createLinearGradient(0,0,W,H); g.addColorStop(0,"#07101f"); g.addColorStop(1,"#0d2c52"); x.fillStyle=g; x.fillRect(0,0,W,H);
+  const [logo,...imgs]=await Promise.all([loadImg("logo.png"),...cards.map(c=>loadImg(c.info?.img))]);
+  let tx=pad;
+  if(logo){ const lw=logo.width*100/logo.height; x.drawImage(logo,pad,20,lw,100); tx=pad+lw+20; }
+  x.textBaseline="alphabetic";
+  x.fillStyle="#22d3ee"; x.font="bold 26px system-ui,sans-serif"; x.fillText("KingDeck",tx,52);
+  x.fillStyle="#e8f4ff"; x.font="bold 44px system-ui,sans-serif";
+  let title=deck.name; while(x.measureText(title).width>W-tx-pad&&title.length>3) title=title.slice(0,-2);
+  x.fillText(title===deck.name?title:title+"…",tx,100);
+  x.fillStyle="#8fa9c4"; x.font="22px system-ui,sans-serif";
+  x.fillText((deck.owner?"por "+deck.owner+" · ":"")+total(deck.cards)+" cartas",tx,130);
+  cards.forEach((c,i)=>{
+    const px=pad+(i%cols)*(cw+gap), py=hh+Math.floor(i/cols)*(ch+gap);
+    x.save(); rr(x,px,py,cw,ch,10); x.clip();
+    if(imgs[i]) x.drawImage(imgs[i],px,py,cw,ch);
+    else{ x.fillStyle="#0f2038"; x.fillRect(px,py,cw,ch); x.fillStyle="#8fa9c4"; x.font="20px system-ui,sans-serif"; x.textAlign="center";
+      c.name.split(" ").reduce((ls,w)=>{ const l=ls[ls.length-1]; if(x.measureText(l+" "+w).width>cw-20&&l) ls.push(w); else ls[ls.length-1]=l?l+" "+w:w; return ls; },[""]).forEach((l,k)=>x.fillText(l,px+cw/2,py+ch/2+k*24-10)); x.textAlign="left"; }
+    x.restore();
+    x.lineWidth=2; x.strokeStyle=c.info?.ap?"#f5b942":"#1c3a5c"; rr(x,px,py,cw,ch,10); x.stroke();
+    const bw=60,bh=38,bx=px+cw/2-bw/2,by=py+ch-bh-10;
+    rr(x,bx,by,bw,bh,19); x.fillStyle="#22d3ee"; x.fill(); x.lineWidth=3; x.strokeStyle="#fff"; x.stroke();
+    x.fillStyle="#04101e"; x.font="bold 24px system-ui,sans-serif"; x.textAlign="center"; x.fillText(String(c.qty),px+cw/2,by+27); x.textAlign="left";
   });
+  x.fillStyle="#8fa9c4"; x.font="20px system-ui,sans-serif"; x.fillText("Feito no KingDeck · "+location.host,pad,H-24);
+  return cv;
 }
-
-$("go").onclick=async()=>{
-  $("err").textContent="";
-  const cards=parse($("txt").value), t=total(cards), name=$("name").value.trim();
-  const errs=[];
-  if(!name) errs.push("Informe o nome do deck.");
-  if(t!==60) errs.push(`O deck precisa ter exatamente 60 cartas (atualmente: ${t}).`);
-  if(errs.length){ $("err").textContent=errs.join("\n"); return; }
-  const deck={name,owner:$("owner").value.trim(),cards};
-  const ds=LS.get("decks",[]); ds.unshift(deck); LS.set("decks",ds.slice(0,30)); savedList();
-  $("go").disabled=true; await show(deck); $("go").disabled=false;
-};
-$("clr").onclick=()=>{ $("txt").value=""; $("txt").dispatchEvent(new Event("input")); };
-$("newb").onclick=()=>{ $("view").classList.add("hidden"); $("form").classList.remove("hidden"); history.replaceState(null,"",location.pathname); };
-
+let shareBlob=null;
 $("share").onclick=async()=>{
-  const d=JSON.parse($("view").dataset.deck);
-  const b64=btoa(unescape(encodeURIComponent(JSON.stringify(d))));
-  const url=location.origin+location.pathname+"#d="+b64;
-  try{ await navigator.clipboard.writeText(url); $("share").textContent="✅ Link copiado!"; }
-  catch(e){ prompt("Copie o link:",url); }
-  setTimeout(()=>$("share").textContent="🔗 Compartilhar deck",2000);
+  const d=lastDeck, cards=lastCards; if(!d) return;
+  $("modal").classList.remove("hidden"); $("mmsg").textContent=""; $("mprev").className="center hint"; $("mprev").textContent="Gerando imagem…"; shareBlob=null;
+  $("nativeShare").classList.toggle("hidden",!navigator.share);
+  try{
+    const cv=await makeImage(d,cards);
+    shareBlob=await new Promise((res,rej)=>cv.toBlob(b=>b?res(b):rej(new Error("toBlob")),"image/png"));
+    $("mprev").className=""; $("mprev").innerHTML=`<img alt="Imagem do deck" src="${URL.createObjectURL(shareBlob)}">`;
+    if(cards.some(c=>!c.info)) $("mmsg").textContent="Algumas cartas sem imagem aparecem só com o nome na figura.";
+  }catch(e){ $("mprev").textContent="Não foi possível gerar a imagem (as imagens das cartas podem ter bloqueado o uso). O link continua disponível."; }
+};
+$("mclose").onclick=()=>$("modal").classList.add("hidden");
+$("modal").onclick=e=>{ if(e.target.id==="modal") $("modal").classList.add("hidden"); };
+$("copyLink").onclick=async()=>{
+  const url=shareLink(lastDeck);
+  try{ await navigator.clipboard.writeText(url); $("mmsg").textContent="✅ Link copiado!"; }catch(e){ prompt("Copie o link:",url); }
+};
+$("dlImg").onclick=()=>{
+  if(!shareBlob){ $("mmsg").textContent="Imagem indisponível."; return; }
+  const a=document.createElement("a"); a.href=URL.createObjectURL(shareBlob);
+  a.download=(lastDeck.name||"deck").replace(/[^\w-]+/g,"_")+"_kingdeck.png"; a.click();
+};
+$("nativeShare").onclick=async()=>{
+  const d=lastDeck, url=shareLink(d), data={title:d.name,text:d.name+" – KingDeck",url};
+  try{
+    if(shareBlob){ const f=new File([shareBlob],"deck.png",{type:"image/png"}); if(navigator.canShare?.({files:[f]})) { await navigator.share({...data,files:[f]}); return; } }
+    await navigator.share(data);
+  }catch(e){}
 };
 
-(function init(){
-  savedList();
+/* ---------- início ---------- */
+async function route(){
+  const q=new URLSearchParams(location.search).get("d");
+  if(q&&cloud){
+    try{ const d=await store.get(q); if(d){ show(d); return; } }catch(e){ console.error(e); }
+    home(); $("err").textContent=""; alert("Deck não encontrado."); return;
+  }
   const m=location.hash.match(/^#d=(.+)$/);
-  if(m){ try{ show(JSON.parse(decodeURIComponent(escape(atob(m[1]))))); }catch(e){} }
-})();
+  if(m){ try{ show(JSON.parse(decodeURIComponent(escape(atob(m[1]))))); return; }catch(e){} }
+  home();
+}
+authUI();
+if(cloud){
+  let first=true;
+  cloud.Au.onAuthStateChanged(cloud.auth,async u=>{
+    user=u; authUI();
+    if(first){ first=false; route(); }
+    else if(mode==="view"&&lastDeck){ render(lastDeck,lastCards); }
+    else home();
+  });
+}else route();
 </script>
 </body>
 </html>
